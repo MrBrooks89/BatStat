@@ -2,7 +2,6 @@ package tui
 
 import (
 	"github.com/MrBrooks89/BatStat/internal/actions"
-	"github.com/MrBrooks89/BatStat/internal/models"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -192,12 +191,7 @@ func (a *App) setKeybindings() {
 	})
 }
 func (a *App) handleExport() {
-	var conns []models.Connection
-	if a.view.showProcesses {
-		conns = a.state.GetFilteredConnections()
-	} else {
-		conns = liveConnections(a.view.liveRows)
-	}
+	conns := liveConnections(a.view.comparison.live)
 	if len(conns) == 0 {
 		a.view.SetStatusMessage("No connections to export.")
 		return

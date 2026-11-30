@@ -54,13 +54,14 @@ func TestPauseKeepsLastDisplayedSnapshot(t *testing.T) {
 	app.setPaused(false)
 	app.applyRefresh(alsoBeforePause, []models.Connection{{ProcessName: "also stale"}}, time.Now())
 	requireDisplayedProcess("displayed")
-	if _, vanished, _ := app.state.displayedRows(); len(vanished) != 0 {
+	if vanished := app.state.comparisonRows(false).vanished; len(vanished) != 0 {
 		t.Fatalf("discarded refresh changed the vanished list: %v", vanished)
 	}
 
 	app.applyRefresh(beginRefresh(), []models.Connection{{ProcessName: "fresh", Laddr: ":8001"}}, time.Now())
 	requireDisplayedProcess("fresh")
-	if live, vanished, _ := app.state.displayedRows(); !live[0].isNew || len(vanished) != 1 || vanished[0].ProcessName != "displayed" {
+	rows := app.state.comparisonRows(false)
+	if live, vanished := rows.live, rows.vanished; !live[0].isNew || len(vanished) != 1 || vanished[0].ProcessName != "displayed" {
 		t.Fatalf("resume should compare with the paused snapshot: live = %v, vanished = %v", live, vanished)
 	}
 	if got := app.view.detailsView.GetTitle(); got != " Details " {
@@ -112,7 +113,8 @@ func TestListeningShortcutFiltersPausedTablesAndCSV(t *testing.T) {
 		t.Fatalf("toggle changed the query or omitted its indicator: %q %q", filter.GetLabel(), filter.GetText())
 	}
 	for _, view := range []string{"pinned", "previous refresh"} {
-		live, vanished, _ := app.state.displayedRows()
+		rows := app.state.comparisonRows(false)
+		live, vanished := rows.live, rows.vanished
 		if len(live) != 1 || live[0].connection != liveListener || len(vanished) != 1 || vanished[0] != oldListener {
 			t.Fatalf("%s comparison returned live %v, vanished %v", view, live, vanished)
 		}
@@ -163,7 +165,8 @@ func TestListeningShortcutFiltersPausedTablesAndCSV(t *testing.T) {
 		}
 	}
 	filter.SetText("state:established")
-	if live, vanished, _ := app.state.displayedRows(); len(live) != 0 || len(vanished) != 0 {
+	rows := app.state.comparisonRows(false)
+	if live, vanished := rows.live, rows.vanished; len(live) != 0 || len(vanished) != 0 {
 		t.Fatalf("conflicting filters returned live %v, vanished %v", live, vanished)
 	}
 	filter.SetText("pid:")

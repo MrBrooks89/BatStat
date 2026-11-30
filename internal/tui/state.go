@@ -20,6 +20,20 @@ type connectionSnapshot struct {
 	capturedAt  time.Time
 }
 
+type comparisonRows struct {
+	live          []connectionRow
+	vanished      []models.Connection
+	pinned        bool
+	pinTime       time.Time
+	changesOnly   bool
+	listeningOnly bool
+	filterProblem string
+}
+
+func (rows comparisonRows) noMatchingChanges() bool {
+	return rows.changesOnly && rows.filterProblem == "" && len(rows.live) == 0 && len(rows.vanished) == 0
+}
+
 type AppState struct {
 	mu               sync.RWMutex
 	current          *connectionSnapshot
@@ -87,13 +101,29 @@ func (s *AppState) pinnedComparison() (hasPin, active bool) {
 	return s.pinned != nil, s.showPinned
 }
 
-func (s *AppState) displayedRows() (live []connectionRow, vanished []models.Connection, pinTime time.Time) {
+func (s *AppState) comparisonRows(changesOnly bool) comparisonRows {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.showPinned {
-		pinTime = s.pinned.capturedAt
+	rows := comparisonRows{
+		live:          s.filteredLive,
+		vanished:      s.filteredVanished,
+		pinned:        s.showPinned,
+		changesOnly:   s.showPinned && changesOnly,
+		listeningOnly: s.listeningOnly,
+		filterProblem: s.filter.problem,
 	}
-	return s.filteredLive, s.filteredVanished, pinTime
+	if s.showPinned {
+		rows.pinTime = s.pinned.capturedAt
+	}
+	if rows.changesOnly {
+		rows.live = nil
+		for _, row := range s.filteredLive {
+			if row.isNew {
+				rows.live = append(rows.live, row)
+			}
+		}
+	}
+	return rows
 }
 
 // GetFilteredConnections returns the filtered live rows in display order.
@@ -149,12 +179,6 @@ func (s *AppState) toggleListeningOnly() {
 	defer s.mu.Unlock()
 	s.listeningOnly = !s.listeningOnly
 	s.updateDisplay()
-}
-
-func (s *AppState) filterStatus() (listeningOnly bool, problem string) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.listeningOnly, s.filter.problem
 }
 
 func (s *AppState) updateDisplay() {

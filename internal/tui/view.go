@@ -104,6 +104,7 @@ type View struct {
 	app                 *App
 	table               *tview.Table
 	liveRows            []connectionRow
+	comparison          comparisonRows
 	changesOnly         bool
 	vanishedTable       *tview.Table
 	vanishedRows        []models.Connection
@@ -194,35 +195,25 @@ func (v *View) Init() {
 }
 
 func (v *View) Refresh() {
-	listeningOnly, problem := v.app.state.filterStatus()
+	rows := v.app.state.comparisonRows(v.changesOnly && !v.showProcesses && !v.showHistory)
+	v.comparison = rows
 	label := "Filter"
-	if listeningOnly {
+	if rows.listeningOnly {
 		label = "Listening only | " + label
 	}
 	v.filterInput.SetLabel(label + ": ")
 	if v.showHistory {
-		v.populateHistory(problem)
+		v.populateHistory(rows.filterProblem)
 		v.updateDetailsView()
 		return
 	}
-	live, vanished, pinTime := v.app.state.displayedRows()
 	if v.showProcesses {
-		v.populateProcesses(live, problem)
+		v.populateProcesses(rows.live, rows.filterProblem)
 		v.updateDetailsView()
 		return
 	}
-	pinned := !pinTime.IsZero()
-	if pinned && v.changesOnly {
-		var newRows []connectionRow
-		for _, row := range live {
-			if row.isNew {
-				newRows = append(newRows, row)
-			}
-		}
-		live = newRows
-	}
-	v.populateLiveTable(live, pinned)
-	v.populateVanishedTable(vanished, pinTime, problem)
+	v.populateLiveTable(rows.live, rows.pinned)
+	v.populateVanishedTable(rows)
 	v.mainLayout.tableWidth = max(
 		connectionTableWidth(v.table, liveTableBorders),
 		connectionTableWidth(v.vanishedTable, vanishedTableBorders),

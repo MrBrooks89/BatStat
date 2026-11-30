@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/MrBrooks89/BatStat/internal/models"
 	"github.com/gdamore/tcell/v2"
@@ -80,15 +79,16 @@ func sameSelectionIdentity(selected, candidate models.Connection) bool {
 		selected.Fd == candidate.Fd && selected.HasFileDescriptor() == candidate.HasFileDescriptor()
 }
 
-func (v *View) populateVanishedTable(vanished []models.Connection, pinTime time.Time, filterProblem string) {
+func (v *View) populateVanishedTable(rows comparisonRows) {
+	vanished := rows.vanished
 	title := "Recently vanished"
 	baseline := "Baseline: Previous refresh"
 	var newCount string
-	if !pinTime.IsZero() {
+	if rows.pinned {
 		title = "Vanished since pin"
-		baseline = "Pinned at " + pinTime.Format("2006-01-02 15:04:05")
-		if v.changesOnly {
-			newCount = fmt.Sprintf("New since pin (%d)", len(v.liveRows))
+		baseline = "Pinned at " + rows.pinTime.Format("2006-01-02 15:04:05")
+		if rows.changesOnly {
+			newCount = fmt.Sprintf("New since pin (%d)", len(rows.live))
 		} else {
 			baseline = "Baseline: " + baseline
 		}
@@ -98,9 +98,9 @@ func (v *View) populateVanishedTable(vanished []models.Connection, pinTime time.
 		label += " · collapsed"
 	}
 	if newCount != "" {
-		v.setListStatus(baseline, filterProblem, newCount, label)
+		v.setListStatus(baseline, rows.filterProblem, newCount, label)
 	} else {
-		v.setListStatus(baseline+statusSeparator+label, filterProblem)
+		v.setListStatus(baseline+statusSeparator+label, rows.filterProblem)
 	}
 
 	v.vanishedVisible = len(vanished) > 0 && !v.vanishedCollapsed
@@ -218,13 +218,9 @@ func (v *View) updateDetailsView() {
 					tview.Escape(group.label()), cmp.Or(group.pidLabel(), "Unavailable"), len(group.connections), group.established, group.listeners))
 				return
 			}
-		} else if v.changesOnly && len(v.liveRows) == 0 {
-			_, vanished, pinTime := v.app.state.displayedRows()
-			_, filterProblem := v.app.state.filterStatus()
-			if !pinTime.IsZero() && len(vanished) == 0 && filterProblem == "" {
-				v.detailsView.SetText(" [gray]No matching changes since pin")
-				return
-			}
+		} else if v.comparison.noMatchingChanges() {
+			v.detailsView.SetText(" [gray]No matching changes since pin")
+			return
 		}
 		v.detailsView.Clear().SetText(" [gray]No connection selected")
 		return
