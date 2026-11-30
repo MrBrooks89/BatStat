@@ -3,7 +3,6 @@ package tui
 import (
 	"cmp"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +25,9 @@ func (v *View) populateLiveTable(live []connectionRow, pinned bool) {
 	previousRow, _ := table.GetSelection()
 	selectedRow := previousRow
 	if previousRow >= 1 && previousRow <= len(v.liveRows) {
-		if index := liveConnectionIndex(live, previousRow-1, v.liveRows[previousRow-1].connection); index >= 0 {
+		if index := connectionSelectionIndex(len(live), previousRow-1, v.liveRows[previousRow-1].connection, func(i int) models.Connection {
+			return live[i].connection
+		}); index >= 0 {
 			selectedRow = index + 1
 		}
 	}
@@ -50,22 +51,20 @@ func (v *View) populateLiveTable(live []connectionRow, pinned bool) {
 	clampConnectionSelection(table)
 }
 
-func liveConnectionIndex(live []connectionRow, previousIndex int, selected models.Connection) int {
-	if previousIndex < len(live) && live[previousIndex].connection == selected {
+func connectionSelectionIndex(count, previousIndex int, selected models.Connection, connectionAt func(int) models.Connection) int {
+	if previousIndex >= 0 && previousIndex < count && connectionAt(previousIndex) == selected {
 		return previousIndex
 	}
-	if index := slices.IndexFunc(live, func(row connectionRow) bool {
-		return row.connection == selected
-	}); index >= 0 {
-		return index
+	for i := range count {
+		if connectionAt(i) == selected {
+			return i
+		}
 	}
 
 	// A refresh can change the observed state or process name.
 	match := -1
-	for i, row := range live {
-		candidate := row.connection
-		if candidate.Pid != selected.Pid || endpoints(candidate) != endpoints(selected) ||
-			candidate.Fd != selected.Fd || candidate.HasFileDescriptor() != selected.HasFileDescriptor() {
+	for i := range count {
+		if !sameSelectionIdentity(selected, connectionAt(i)) {
 			continue
 		}
 		if match >= 0 {
@@ -74,6 +73,11 @@ func liveConnectionIndex(live []connectionRow, previousIndex int, selected model
 		match = i
 	}
 	return match
+}
+
+func sameSelectionIdentity(selected, candidate models.Connection) bool {
+	return selected.Pid == candidate.Pid && endpoints(selected) == endpoints(candidate) &&
+		selected.Fd == candidate.Fd && selected.HasFileDescriptor() == candidate.HasFileDescriptor()
 }
 
 func (v *View) populateVanishedTable(vanished []models.Connection, pinTime time.Time, filterProblem string) {
@@ -101,7 +105,20 @@ func (v *View) populateVanishedTable(vanished []models.Connection, pinTime time.
 
 	v.vanishedVisible = len(vanished) > 0 && !v.vanishedCollapsed
 	table := v.vanishedTable
+	previousRow, _ := table.GetSelection()
+	selectedRow := previousRow
+	if previous := v.selectedVanishedConnection(); previous != nil {
+		if index := connectionSelectionIndex(len(vanished), previousRow-1, *previous, func(i int) models.Connection {
+			return vanished[i]
+		}); index >= 0 {
+			selectedRow = index + 1
+		}
+	}
+	v.vanishedRows = vanished
 	table.Clear()
+	if selectedRow != previousRow {
+		table.Select(selectedRow, 0)
+	}
 	if !v.vanishedVisible {
 		v.connectionLists.ResizeItem(table, 0, 0)
 		if table.HasFocus() {

@@ -102,8 +102,27 @@ func (p *processView) selectedRow() processRow {
 	return p.rows[row-1]
 }
 
-func sameProcessEndpoint(selected, candidate models.Connection) bool {
-	return endpoints(selected) == endpoints(candidate) && (selected.Fd == 0 || selected.Fd == candidate.Fd)
+func processEndpointIndex(connections []models.Connection, selected models.Connection) int {
+	index := connectionSelectionIndex(len(connections), -1, selected, func(i int) models.Connection {
+		return connections[i]
+	})
+	if index >= 0 {
+		return index
+	}
+
+	// A refresh may gain or lose descriptor evidence. Retain the endpoint
+	// only when the owner and endpoints identify a single candidate.
+	sameEndpoint := func(candidate models.Connection) bool {
+		return selected.Pid == candidate.Pid && endpoints(selected) == endpoints(candidate)
+	}
+	index = slices.IndexFunc(connections, sameEndpoint)
+	if index < 0 || slices.ContainsFunc(connections[index+1:], sameEndpoint) {
+		return -1
+	}
+	if selected.HasFileDescriptor() && connections[index].HasFileDescriptor() {
+		return -1
+	}
+	return index
 }
 
 func (p *processView) reconcileSnapshot(current []models.Connection) {
@@ -112,14 +131,11 @@ func (p *processView) reconcileSnapshot(current []models.Connection) {
 		return
 	}
 	retainedExpansions := make(map[int32]bool)
-	groupPresent, endpointPresent := false, false
+	groupPresent := false
 	for _, c := range current {
 		pid := processGroupPID(c)
 		if selected.group != nil && selected.group.pid == pid {
 			groupPresent = true
-			if selected.connection != nil && sameProcessEndpoint(*selected.connection, c) {
-				endpointPresent = true
-			}
 		}
 		if p.expanded[pid] {
 			retainedExpansions[pid] = true
@@ -128,7 +144,7 @@ func (p *processView) reconcileSnapshot(current []models.Connection) {
 	p.expanded = retainedExpansions
 	if selected.group != nil && !groupPresent {
 		p.table.Select(0, 0)
-	} else if selected.connection != nil && !endpointPresent {
+	} else if selected.connection != nil && processEndpointIndex(current, *selected.connection) < 0 {
 		row, _ := p.table.GetSelection()
 		for p.rows[row-1].connection != nil {
 			row--
@@ -178,13 +194,15 @@ func (p *processView) populate(groups []*processGroup, sortColumn int, ascending
 		if !p.expanded[group.pid] {
 			continue
 		}
+		if selectedGroup && previous.connection != nil {
+			if index := processEndpointIndex(group.connections, *previous.connection); index >= 0 {
+				endpointRow = row + index + 1
+			}
+		}
 		for i := range group.connections {
 			c := &group.connections[i]
 			p.rows = append(p.rows, processRow{group: group, connection: c})
 			row := len(p.rows)
-			if selectedGroup && endpointRow == 0 && previous.connection != nil && sameProcessEndpoint(*previous.connection, *c) {
-				endpointRow = row
-			}
 			fields := endpointFields(*c)
 			p.addRow(row, getStatusColor(c.Status), append([]string{"  ↳", "", "", "", ""}, fields[:]...))
 		}

@@ -106,6 +106,7 @@ type View struct {
 	liveRows            []connectionRow
 	changesOnly         bool
 	vanishedTable       *tview.Table
+	vanishedRows        []models.Connection
 	connectionLists     *tview.Flex
 	listPages           *tview.Pages
 	mainLayout          *connectionLayout
@@ -316,11 +317,10 @@ func (v *View) setListStatus(status, filterProblem string, comparisonCounts ...s
 
 func (v *View) selectedVanishedConnection() *models.Connection {
 	row, _ := v.vanishedTable.GetSelection()
-	_, vanished, _ := v.app.state.displayedRows()
-	if row < 1 || row > len(vanished) {
+	if row < 1 || row > len(v.vanishedRows) {
 		return nil
 	}
-	return &vanished[row-1]
+	return &v.vanishedRows[row-1]
 }
 
 func (v *View) ShowInfoModal(message string, duration int) {

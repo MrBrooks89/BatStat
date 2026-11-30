@@ -202,6 +202,52 @@ func TestProcessViewKeepsExpansionAndSelectionAcrossRefreshes(t *testing.T) {
 	}
 }
 
+func TestProcessViewKeepsSelectedKnownDescriptorZero(t *testing.T) {
+	app := NewApp()
+	app.view.Init()
+	app.setKeybindings()
+
+	first := models.Connection{Pid: 10, Fd: 8, FDKnown: true, Family: "IPv4", Type: "UDP", Laddr: "192.0.2.10:8000"}
+	second := first
+	second.Fd = 0
+	snapshot := []models.Connection{first, second}
+	applyProcessSnapshot(t, app, snapshot)
+	processKey(app, tcell.KeyRune, 'P')
+	processKey(app, tcell.KeyEnter, 0)
+	processKey(app, tcell.KeyDown, 0)
+	processKey(app, tcell.KeyDown, 0)
+	if selected := app.view.GetSelectedConnection(); selected == nil || *selected != second {
+		t.Fatalf("initial selection = %+v, want known descriptor 0", selected)
+	}
+
+	applyProcessSnapshot(t, app, snapshot)
+	if selected := app.view.GetSelectedConnection(); selected == nil || *selected != second {
+		t.Fatalf("selection after identical refresh = %+v, want known descriptor 0", selected)
+	}
+}
+
+func TestProcessViewKeepsUniqueEndpointWhenDescriptorBecomesKnown(t *testing.T) {
+	app := NewApp()
+	app.view.Init()
+	app.setKeybindings()
+
+	endpoint := models.Connection{Pid: 10, Family: "IPv4", Type: "UDP", Laddr: "192.0.2.10:8000"}
+	applyProcessSnapshot(t, app, []models.Connection{endpoint})
+	processKey(app, tcell.KeyRune, 'P')
+	processKey(app, tcell.KeyEnter, 0)
+	processKey(app, tcell.KeyDown, 0)
+	if selected := app.view.GetSelectedConnection(); selected == nil || *selected != endpoint {
+		t.Fatalf("initial selection = %+v, want %+v", selected, endpoint)
+	}
+
+	endpoint.Fd = 8
+	endpoint.FDKnown = true
+	applyProcessSnapshot(t, app, []models.Connection{endpoint})
+	if selected := app.view.GetSelectedConnection(); selected == nil || *selected != endpoint {
+		t.Fatalf("selection after descriptor becomes known = %+v, want %+v", selected, endpoint)
+	}
+}
+
 func TestProcessViewFallsBackToGroupWhenSelectedSocketDisappears(t *testing.T) {
 	for _, view := range []string{"Process View", "Connections"} {
 		t.Run(view, func(t *testing.T) {
