@@ -60,7 +60,7 @@ This design makes it easy to monitor and analyze network activity efficiently.
 ### Interface traffic
 
 - The strip shows the selected interface's receive (RX) and transmit (TX) rates over the past minute, sampled every three seconds. The two graphs share a scale. Short terminals show the latest rates on one line.
-- Press `i` to choose an interface in Connections, Process View, or History. BatStat keeps a minute of history for every interface and selects the busiest non-loopback interface over the first measured interval. On a quiet system, it picks the first up, non-loopback interface by name, with loopback as a fallback.
+- Press `i` to choose an interface in Connections, Process View, or History. BatStat keeps a minute of history for every interface and defaults to the busiest eligible non-loopback interface in the first interval with valid rates. A link with known status must be up and running. When traffic is quiet, BatStat prefers a running non-loopback interface, then a non-loopback interface with counters but no link status, then an available loopback interface.
 - Interface traffic stays live when you pause connection monitoring or filter the connection list. Gaps mark missing rate readings, and a disconnected selection stays visible as **Unavailable**.
 
 ### Process View

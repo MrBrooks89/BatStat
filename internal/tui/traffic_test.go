@@ -65,21 +65,44 @@ func TestInterfaceTrafficRatesAndGaps(t *testing.T) {
 	}
 }
 
+func TestInterfaceTrafficQuietDefaultChoosesRunningLink(t *testing.T) {
+	var traffic interfaceTraffic
+	at := time.Unix(100, 0)
+	readings := map[string]interfaceCounters{
+		"eth0": {index: 1, flags: net.FlagUp},
+		"eth1": {index: 2, flags: net.FlagUp | net.FlagRunning},
+	}
+	traffic.record(at, readings)
+	traffic.record(at.Add(refreshInterval), readings)
+	if traffic.selected != "eth1" || !traffic.available("eth1") {
+		t.Fatalf("quiet default = %q, want available eth1", traffic.selected)
+	}
+	if got := traffic.history()[trafficSlots-1]; got != (trafficRate{valid: true}) {
+		t.Fatalf("quiet rate = %+v, want valid zero", got)
+	}
+}
+
 func TestInterfaceTrafficInitialSelection(t *testing.T) {
 	interfaces := map[string]interfaceCounters{
 		"aaa":  {},
-		"eth0": {flags: net.FlagUp},
-		"eth1": {flags: net.FlagUp},
-		"lo":   {flags: net.FlagUp | net.FlagLoopback},
+		"eth0": {index: 1, flags: net.FlagUp | net.FlagRunning},
+		"eth1": {index: 2, flags: net.FlagUp | net.FlagRunning},
+		"eth2": {index: 3, flags: net.FlagUp},
+		"lo":   {index: 4, flags: net.FlagUp | net.FlagRunning | net.FlagLoopback},
 	}
 	for _, test := range []struct {
 		name, want string
 		interfaces map[string]interfaceCounters
 		rates      map[string]trafficRate
 	}{
-		{"busiest", "eth1", interfaces, map[string]trafficRate{"eth0": {received: 10}, "eth1": {sent: 20}, "lo": {received: 100}}},
+		{"busiest", "eth1", interfaces, map[string]trafficRate{
+			"eth0": {received: 10, valid: true}, "eth1": {sent: 20, valid: true},
+			"eth2": {received: 100, valid: true}, "lo": {received: 100, valid: true},
+		}},
 		{"quiet", "eth0", interfaces, nil},
 		{"loopback only", "lo", map[string]interfaceCounters{"lo": interfaces["lo"]}, nil},
+		{"missing metadata", "aaa", map[string]interfaceCounters{"aaa": {}}, nil},
+		{"none available", "", map[string]interfaceCounters{"eth2": interfaces["eth2"]}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			traffic := interfaceTraffic{interfaces: test.interfaces}
@@ -163,6 +186,23 @@ func TestInterfaceTrafficStripAndPicker(t *testing.T) {
 		}
 		return strip.String(), paneHeight
 	}
+	traffic := app.traffic
+	app.traffic = interfaceTraffic{}
+	down := map[string]interfaceCounters{"eth0": {index: 1, flags: net.FlagUp}}
+	app.traffic.record(at, down)
+	app.traffic.record(at.Add(refreshInterval), down)
+	if strip, _ := draw(75, 19); !strings.Contains(strip, "Interface traffic  Unavailable") {
+		t.Fatalf("strip with no running link:\n%s", strip)
+	}
+	app.traffic.record(at.Add(2*refreshInterval), map[string]interfaceCounters{"eth0": {}})
+	if strip, _ := draw(75, 19); !strings.Contains(strip, "Interface traffic  Sampling") {
+		t.Fatalf("strip before counters support rates without metadata:\n%s", strip)
+	}
+	app.traffic.record(at.Add(3*refreshInterval), map[string]interfaceCounters{"eth0": {}})
+	if strip, _ := draw(75, 19); !strings.Contains(strip, "eth0  RX 0 b/s  TX 0 b/s") {
+		t.Fatalf("strip with valid rates and no metadata:\n%s", strip)
+	}
+	app.traffic = traffic
 	if strip, height := draw(75, 20); height != 15 || !strings.Contains(strip, "eth0  RX 2 Mb/s") ||
 		!strings.Contains(strip, "TX 0 b/s") || !strings.Contains(strip, "▅█") || !strings.Contains(strip, "▁▁") {
 		t.Fatalf("two-line strip at pane height %d:\n%s", height, strip)
@@ -216,5 +256,21 @@ func TestInterfaceTrafficStripAndPicker(t *testing.T) {
 	name, _ := list.GetItemText(1)
 	if !strings.Contains(name, "eth1") || !strings.Contains(name, "(unavailable)") {
 		t.Fatalf("picker displayed disconnected interface as %q", name)
+	}
+	press(tcell.KeyEscape, 0)
+	const running = net.FlagUp | net.FlagRunning
+	app.traffic.record(at.Add(4*refreshInterval), map[string]interfaceCounters{
+		"eth0": {index: 1, flags: running, received: 1500000},
+		"eth1": {index: 2, flags: running, received: 1000, sent: 10000},
+	})
+	if strip, _ := draw(75, 19); !strings.Contains(strip, "eth1  RX —  TX —") {
+		t.Fatalf("strip on first recovered reading:\n%s", strip)
+	}
+	app.traffic.record(at.Add(5*refreshInterval), map[string]interfaceCounters{
+		"eth0": {index: 1, flags: running, received: 2250000},
+		"eth1": {index: 2, flags: running, received: 1375, sent: 13750},
+	})
+	if strip, _ := draw(75, 19); !strings.Contains(strip, "eth1  RX 1 kb/s  TX 10 kb/s") {
+		t.Fatalf("strip on second recovered reading with busier eth0:\n%s", strip)
 	}
 }

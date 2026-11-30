@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net"
@@ -149,32 +150,42 @@ func (traffic *interfaceTraffic) available(name string) bool {
 	return ok && counters.available()
 }
 
+func (traffic *interfaceTraffic) hasAvailableInterface() bool {
+	for _, counters := range traffic.interfaces {
+		if counters.available() {
+			return true
+		}
+	}
+	return false
+}
+
 func (traffic *interfaceTraffic) initialInterface(rates map[string]trafficRate) string {
-	names := traffic.interfaceNames()
-	var busiest, firstUp, loopback string
+	var busiest, firstRunning, firstUnverified, loopback string
 	var peak float64
-	for _, name := range names {
-		flags := traffic.interfaces[name].flags
-		if flags&net.FlagLoopback != 0 {
+	for _, name := range traffic.interfaceNames() {
+		counters := traffic.interfaces[name]
+		if !counters.available() {
+			continue
+		}
+		if counters.flags&net.FlagLoopback != 0 {
 			if loopback == "" {
 				loopback = name
 			}
 			continue
 		}
-		if firstUp == "" && flags&net.FlagUp != 0 {
-			firstUp = name
+		if counters.index == 0 {
+			if firstUnverified == "" {
+				firstUnverified = name
+			}
+		} else if firstRunning == "" {
+			firstRunning = name
 		}
 		rate := rates[name]
-		if total := rate.received + rate.sent; total > peak {
+		if total := rate.received + rate.sent; rate.valid && total > peak {
 			busiest, peak = name, total
 		}
 	}
-	for _, name := range []string{busiest, firstUp, loopback} {
-		if name != "" {
-			return name
-		}
-	}
-	return names[0]
+	return cmp.Or(busiest, firstRunning, firstUnverified, loopback)
 }
 
 func (traffic *interfaceTraffic) history() [trafficSlots]trafficRate {
