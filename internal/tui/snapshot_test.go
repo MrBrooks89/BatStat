@@ -53,14 +53,16 @@ func TestRecentlyVanishedRetentionAndReconnection(t *testing.T) {
 	at := time.Date(2026, 11, 24, 13, 0, 0, 0, time.Local)
 	conn := models.Connection{Type: "UDP", Laddr: ":5353", Pid: 12}
 	state.SetConnections([]models.Connection{conn, conn}, at)
-	live, vanished, _ := state.displayedRows()
+	rows := state.comparisonRows(false)
+	live, vanished := rows.live, rows.vanished
 	if live[0].isNew || live[1].isNew || len(vanished) != 0 {
 		t.Fatalf("first snapshot showed changes: %v, %v", live, vanished)
 	}
 
 	for refresh := 1; refresh <= 4; refresh++ {
 		state.SetConnections([]models.Connection{conn}, at.Add(time.Duration(refresh)*time.Second))
-		live, vanished, _ = state.displayedRows()
+		rows := state.comparisonRows(false)
+		live, vanished := rows.live, rows.vanished
 		wantVanished := 1
 		if refresh == 4 {
 			wantVanished = 0
@@ -72,7 +74,8 @@ func TestRecentlyVanishedRetentionAndReconnection(t *testing.T) {
 
 	state.SetConnections(nil, at)
 	state.SetConnections([]models.Connection{conn}, at)
-	live, vanished, _ = state.displayedRows()
+	rows = state.comparisonRows(false)
+	live, vanished = rows.live, rows.vanished
 	if len(live) != 1 || !live[0].isNew || len(vanished) != 0 {
 		t.Fatalf("returning connection showed %v, %v", live, vanished)
 	}
@@ -95,13 +98,14 @@ func TestPinnedComparisonUsesFullSnapshotAndKeepsRollingHistory(t *testing.T) {
 	newConnection := models.Connection{ProcessName: "replacement", Laddr: ":80"}
 	for i := 1; i <= 5; i++ {
 		state.SetConnections([]models.Connection{newConnection}, at.Add(time.Duration(i)*time.Second))
-		live, vanished, pinTime := state.displayedRows()
+		rows := state.comparisonRows(false)
+		live, vanished, pinTime := rows.live, rows.vanished, rows.pinTime
 		if len(live) != 1 || !live[0].isNew || len(vanished) != len(original) || !pinTime.Equal(at) {
 			t.Fatalf("pinned refresh %d showed %v, %d vanished, pin time %v", i, live, len(vanished), pinTime)
 		}
 		if i == 1 {
 			state.togglePinned()
-			_, recent, _ := state.displayedRows()
+			recent := state.comparisonRows(false).vanished
 			if len(recent) != maxRecentlyVanished {
 				t.Fatalf("rolling list has %d entries, want %d", len(recent), maxRecentlyVanished)
 			}
@@ -109,7 +113,8 @@ func TestPinnedComparisonUsesFullSnapshotAndKeepsRollingHistory(t *testing.T) {
 		}
 	}
 	state.togglePinned()
-	live, vanished, pinTime := state.displayedRows()
+	rows := state.comparisonRows(false)
+	live, vanished, pinTime := rows.live, rows.vanished, rows.pinTime
 	if live[0].isNew || len(vanished) != 0 || !pinTime.IsZero() {
 		t.Fatalf("rolling comparison showed %v, %v, pin time %v", live, vanished, pinTime)
 	}
@@ -351,6 +356,15 @@ func TestPinnedComparisonChangesOnlyCSV(t *testing.T) {
 
 	assertExport := func(want ...string) {
 		t.Helper()
+		if !app.view.showProcesses {
+			var displayed []string
+			for row := 1; row < app.view.table.GetRowCount(); row++ {
+				displayed = append(displayed, app.view.table.GetCell(row, 1).Text)
+			}
+			if !reflect.DeepEqual(displayed, want) {
+				t.Fatalf("displayed processes = %v, want %v", displayed, want)
+			}
+		}
 		press('e')
 		processKey(app, tcell.KeyEnter, 0)
 		file, err := os.Open("batstat_export.csv")
@@ -370,11 +384,27 @@ func TestPinnedComparisonChangesOnlyCSV(t *testing.T) {
 			t.Fatalf("exported processes = %v, want %v", got, want)
 		}
 	}
+	setFilter := func(query string) {
+		press('/')
+		app.view.filterInput.SetText(query)
+		processKey(app, tcell.KeyEnter, 0)
+	}
+	assertExport("alpha", "zulu")
+	press(' ')
+	setFilter("alpha")
+	if status := app.view.baselineView.GetText(true); !strings.Contains(status, "New since pin (1)") {
+		t.Fatalf("filtered paused comparison status = %q, want one new connection", status)
+	}
+	assertExport("alpha")
+	setFilter("")
+	press('b')
+	assertExport("alpha", "persistent", "zulu")
+	press('b')
 	assertExport("alpha", "zulu")
 	press('P')
 	assertExport("alpha", "persistent", "zulu")
 	press('P')
-	app.view.filterInput.SetText("vanished")
+	setFilter("vanished")
 	press('e')
 	if got := app.view.hintView.GetText(true); app.view.IsModalActive() || !strings.Contains(got, "No connections to export") {
 		t.Fatalf("expected empty-export feedback for vanished-only results, got %q", got)

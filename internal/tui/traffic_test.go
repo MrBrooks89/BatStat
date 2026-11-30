@@ -137,7 +137,7 @@ func TestInterfaceTrafficStripAndPicker(t *testing.T) {
 	app.traffic.record(at.Add(2*refreshInterval), map[string]interfaceCounters{
 		"eth0": {received: 1125000}, "eth1": {received: 750, sent: 7500},
 	})
-	if live, _, _ := app.state.displayedRows(); len(live) != 1 || live[0].connection.ProcessName != "example" {
+	if live := app.state.comparisonRows(false).live; len(live) != 1 || live[0].connection.ProcessName != "example" {
 		t.Fatalf("sampling traffic changed the paused connection snapshot: %v", live)
 	}
 
