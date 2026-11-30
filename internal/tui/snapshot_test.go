@@ -525,6 +525,31 @@ func TestChangesOnlyPreservesSelectedConnection(t *testing.T) {
 	}
 }
 
+func TestPinnedVanishedSelectionFollowsConnection(t *testing.T) {
+	app := NewApp()
+	app.view.Init()
+	app.setKeybindings()
+	app.tviewApp.SetFocus(app.view.table)
+
+	first := models.Connection{ProcessName: "first", Laddr: ":8100"}
+	second := models.Connection{ProcessName: "second", Laddr: ":8101"}
+	applyProcessSnapshot(t, app, []models.Connection{first, second})
+	processKey(app, tcell.KeyRune, 'B')
+	applyProcessSnapshot(t, app, []models.Connection{first})
+	processKey(app, tcell.KeyTab, 0)
+
+	if selected, vanished := app.view.selectedConnectionDetails(); !vanished || selected == nil || *selected != second {
+		t.Fatalf("initial selection = %+v, want vanished second", selected)
+	}
+	applyProcessSnapshot(t, app, nil)
+	if selected, vanished := app.view.selectedConnectionDetails(); !vanished || selected == nil || *selected != second {
+		t.Fatalf("after first vanishes, selection = %+v, want vanished second", selected)
+	}
+	if details := app.view.detailsView.GetText(true); !strings.Contains(details, second.Laddr) {
+		t.Fatalf("details = %q, want address %s", details, second.Laddr)
+	}
+}
+
 func TestPinnedVanishedListScrollsInShortTerminal(t *testing.T) {
 	app := NewApp()
 	app.view.Init()
