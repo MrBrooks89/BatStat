@@ -102,20 +102,40 @@ func (p *processView) selectedRow() processRow {
 	return p.rows[row-1]
 }
 
+func processEndpointIndex(connections []models.Connection, selected models.Connection) int {
+	index := connectionSelectionIndex(len(connections), -1, selected, func(i int) models.Connection {
+		return connections[i]
+	})
+	if index >= 0 {
+		return index
+	}
+
+	// A refresh may gain or lose descriptor evidence. Retain the endpoint
+	// only when the owner and endpoints identify a single candidate.
+	sameEndpoint := func(candidate models.Connection) bool {
+		return selected.Pid == candidate.Pid && endpoints(selected) == endpoints(candidate)
+	}
+	index = slices.IndexFunc(connections, sameEndpoint)
+	if index < 0 || slices.ContainsFunc(connections[index+1:], sameEndpoint) {
+		return -1
+	}
+	if selected.HasFileDescriptor() && connections[index].HasFileDescriptor() {
+		return -1
+	}
+	return index
+}
+
 func (p *processView) reconcileSnapshot(current []models.Connection) {
 	selected := p.selectedRow()
 	if len(p.expanded) == 0 && selected.group == nil {
 		return
 	}
 	retainedExpansions := make(map[int32]bool)
-	groupPresent, endpointPresent := false, false
+	groupPresent := false
 	for _, c := range current {
 		pid := processGroupPID(c)
 		if selected.group != nil && selected.group.pid == pid {
 			groupPresent = true
-			if selected.connection != nil && sameSelectionIdentity(*selected.connection, c) {
-				endpointPresent = true
-			}
 		}
 		if p.expanded[pid] {
 			retainedExpansions[pid] = true
@@ -124,7 +144,7 @@ func (p *processView) reconcileSnapshot(current []models.Connection) {
 	p.expanded = retainedExpansions
 	if selected.group != nil && !groupPresent {
 		p.table.Select(0, 0)
-	} else if selected.connection != nil && !endpointPresent {
+	} else if selected.connection != nil && processEndpointIndex(current, *selected.connection) < 0 {
 		row, _ := p.table.GetSelection()
 		for p.rows[row-1].connection != nil {
 			row--
@@ -175,9 +195,7 @@ func (p *processView) populate(groups []*processGroup, sortColumn int, ascending
 			continue
 		}
 		if selectedGroup && previous.connection != nil {
-			if index := connectionSelectionIndex(len(group.connections), -1, *previous.connection, func(i int) models.Connection {
-				return group.connections[i]
-			}); index >= 0 {
+			if index := processEndpointIndex(group.connections, *previous.connection); index >= 0 {
 				endpointRow = row + index + 1
 			}
 		}

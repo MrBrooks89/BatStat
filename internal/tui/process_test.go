@@ -226,6 +226,28 @@ func TestProcessViewKeepsSelectedKnownDescriptorZero(t *testing.T) {
 	}
 }
 
+func TestProcessViewKeepsUniqueEndpointWhenDescriptorBecomesKnown(t *testing.T) {
+	app := NewApp()
+	app.view.Init()
+	app.setKeybindings()
+
+	endpoint := models.Connection{Pid: 10, Family: "IPv4", Type: "UDP", Laddr: "192.0.2.10:8000"}
+	applyProcessSnapshot(t, app, []models.Connection{endpoint})
+	processKey(app, tcell.KeyRune, 'P')
+	processKey(app, tcell.KeyEnter, 0)
+	processKey(app, tcell.KeyDown, 0)
+	if selected := app.view.GetSelectedConnection(); selected == nil || *selected != endpoint {
+		t.Fatalf("initial selection = %+v, want %+v", selected, endpoint)
+	}
+
+	endpoint.Fd = 8
+	endpoint.FDKnown = true
+	applyProcessSnapshot(t, app, []models.Connection{endpoint})
+	if selected := app.view.GetSelectedConnection(); selected == nil || *selected != endpoint {
+		t.Fatalf("selection after descriptor becomes known = %+v, want %+v", selected, endpoint)
+	}
+}
+
 func TestProcessViewFallsBackToGroupWhenSelectedSocketDisappears(t *testing.T) {
 	for _, view := range []string{"Process View", "Connections"} {
 		t.Run(view, func(t *testing.T) {
