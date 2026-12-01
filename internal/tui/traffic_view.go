@@ -30,6 +30,8 @@ func (view *trafficView) Draw(screen tcell.Screen) {
 			status = "Unavailable"
 		} else if len(traffic.samples) > 0 && len(traffic.interfaces) == 0 {
 			status = "No interfaces"
+		} else if len(traffic.interfaces) > 0 && !traffic.hasAvailableInterface() {
+			status = "Unavailable"
 		}
 		tview.Print(screen, "Interface traffic  "+status, x, y, width, tview.AlignLeft, color)
 		return
