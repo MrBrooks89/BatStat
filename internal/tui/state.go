@@ -187,14 +187,14 @@ func (s *AppState) updateDisplay() {
 	}
 
 	current := s.current.connections
-	matches := s.previousMatches
+	var pinnedMatches []historyMatch
 	var vanished []models.Connection
 	if s.showPinned {
 		before := s.pinned.connections
-		beforeMatched, currentMatched := matchSnapshots(before, current)
-		matches = currentMatched
+		beforeMatches, currentMatches := matchHistorySnapshots(before, current)
+		pinnedMatches = currentMatches
 		for i, c := range before {
-			if !beforeMatched[i] && s.matchesFilter(c) {
+			if beforeMatches[i].pairedIndexPlusOne == 0 && s.matchesFilter(c) {
 				vanished = append(vanished, c)
 			}
 		}
@@ -209,7 +209,13 @@ func (s *AppState) updateDisplay() {
 	var live []connectionRow
 	for i, c := range current {
 		if s.matchesFilter(c) {
-			live = append(live, connectionRow{c, matches != nil && !matches[i]})
+			var isNew bool
+			if s.showPinned {
+				isNew = pinnedMatches[i].pairedIndexPlusOne == 0
+			} else {
+				isNew = s.previousMatches != nil && !s.previousMatches[i]
+			}
+			live = append(live, connectionRow{c, isNew})
 		}
 	}
 	slices.SortStableFunc(live, func(a, b connectionRow) int {
