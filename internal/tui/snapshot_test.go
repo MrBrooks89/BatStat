@@ -288,6 +288,63 @@ func TestPinnedComparisonChangesOnly(t *testing.T) {
 	assertRows(app.view.vanishedTable, "app old")
 }
 
+func TestPinnedComparisonDescriptorEvidence(t *testing.T) {
+	conn := models.Connection{Pid: 42, Type: "TCP", Laddr: ":8000", Status: "ESTABLISHED"}
+	old := conn
+	old.Fd, old.ProcessName = 8, "old"
+	replacement := conn
+	replacement.Fd, replacement.ProcessName = 9, "replacement"
+	knownZero := conn
+	knownZero.FDKnown, knownZero.ProcessName = true, "known zero"
+	stateChange := old
+	stateChange.Status = "CLOSE_WAIT"
+
+	for _, tt := range []struct {
+		name          string
+		before, after []models.Connection
+		new, vanished string
+	}{
+		{"replacement", []models.Connection{old}, []models.Connection{replacement}, "replacement", "old"},
+		{"known zero", []models.Connection{knownZero}, []models.Connection{replacement}, "replacement", "known zero"},
+		{"missing before", []models.Connection{conn}, []models.Connection{replacement}, "", ""},
+		{"missing after", []models.Connection{old}, []models.Connection{conn}, "", ""},
+		{"state change", []models.Connection{old}, []models.Connection{stateChange}, "", ""},
+		{"duplicate endpoints", []models.Connection{old, old}, []models.Connection{replacement, old}, "replacement", "old"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := NewApp()
+			app.view.Init()
+			app.setKeybindings()
+			press := func(r rune) { processKey(app, tcell.KeyRune, r) }
+			assertRow := func(table *tview.Table, label, want string) {
+				t.Helper()
+				var rows []string
+				for row := 1; row < table.GetRowCount(); row++ {
+					if label == "" || table.GetCell(row, 0).Text == label {
+						rows = append(rows, table.GetCell(row, 1).Text)
+					}
+				}
+				if (want == "" && len(rows) != 0) || (want != "" && !reflect.DeepEqual(rows, []string{want})) {
+					t.Errorf("rows with label %q = %v, want %q", label, rows, want)
+				}
+			}
+
+			at := time.Unix(1, 0)
+			app.applyRefresh(1, tt.before, at)
+			press('B')
+			app.applyRefresh(2, tt.after, at.Add(time.Second))
+			assertRow(app.view.table, "New since pin", tt.new)
+			assertRow(app.view.vanishedTable, "", tt.vanished)
+			press('C')
+			assertRow(app.view.table, "", tt.new)
+			assertRow(app.view.vanishedTable, "", tt.vanished)
+			press('b')
+			assertRow(app.view.table, "NEW", "")
+			assertRow(app.view.vanishedTable, "", "")
+		})
+	}
+}
+
 func TestPinnedComparisonStateFilterKeepsSnapshotMatches(t *testing.T) {
 	app := NewApp()
 	app.view.Init()
