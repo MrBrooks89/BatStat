@@ -5,11 +5,46 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MrBrooks89/BatStat/internal/models"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
+
+func TestProcessLabelClipping(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		label string
+		want  string
+	}{
+		{"split multibyte character", "abcdefghijklmnopqrstuvwxé界-worker", "abcdefghijklmnopqrstuvwxé..."},
+		{"ASCII clipping", "abcdefghijklmnopqrstuvwxyzabcdef", "abcdefghijklmnopqrstuvwxyza..."},
+		{"short label", "café-worker", "café-worker"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := NewApp()
+			app.view.Init()
+			app.setKeybindings()
+			applyProcessSnapshot(t, app, []models.Connection{{Pid: 42, ProcessName: tc.label}})
+
+			connectionLabel := app.view.table.GetCell(1, 1).Text
+			processKey(app, tcell.KeyRune, 'P')
+			groupLabel := strings.TrimPrefix(app.view.processes.table.GetCell(1, 0).Text, "▸ ")
+			for _, cell := range []struct {
+				table string
+				label string
+			}{
+				{"connection", connectionLabel},
+				{"process group", groupLabel},
+			} {
+				if !utf8.ValidString(cell.label) || cell.label != tc.want {
+					t.Errorf("%s label = %q, want valid UTF-8 %q", cell.table, cell.label, tc.want)
+				}
+			}
+		})
+	}
+}
 
 func TestConnectionTablesShowRemoteAddresses(t *testing.T) {
 	app := NewApp()
