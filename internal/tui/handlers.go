@@ -110,14 +110,14 @@ func (a *App) setKeybindings() {
 			return nil
 		case 'B':
 			if a.state.pinSnapshot() {
-				a.view.refreshComparison()
+				a.view.Refresh()
 			} else {
 				a.view.SetStatusMessage("No snapshot available to pin.")
 			}
 			return nil
 		case 'b':
 			if a.state.togglePinned() {
-				a.view.refreshComparison()
+				a.view.Refresh()
 			} else {
 				a.view.SetStatusMessage("Press B to pin the current snapshot first.")
 			}
