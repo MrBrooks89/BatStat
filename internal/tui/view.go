@@ -17,11 +17,12 @@ const (
 
 type dashboardLayout struct {
 	*tview.Flex
-	header      *tview.Box
-	main        *connectionLayout
-	traffic     *trafficView
-	status      *tview.TextView
-	statusParts []string
+	header        *tview.Box
+	main          *connectionLayout
+	traffic       *trafficView
+	status        *tview.TextView
+	statusParts   []string
+	minPaneHeight int
 }
 
 const statusSeparator = "  |  "
@@ -62,7 +63,7 @@ func (layout *dashboardLayout) Draw(screen tcell.Screen) {
 	switch {
 	case paneSpace >= minStackedHeight+2:
 		headerHeight = 2
-	case paneSpace >= 4: // Leave room for a bordered pane with one content row.
+	case paneSpace > layout.minPaneHeight:
 		headerHeight = 1
 	}
 	layout.ResizeItem(layout.header, headerHeight, 0)
@@ -228,6 +229,7 @@ func (v *View) Refresh() {
 		label = "Listening only | " + label
 	}
 	v.filterInput.SetLabel(label + ": ")
+	v.dashboard.minPaneHeight = 3 // A bordered details pane and one content row.
 	if v.showHistory {
 		v.populateHistory(rows.filterProblem)
 		v.updateDetailsView()
@@ -240,6 +242,15 @@ func (v *View) Refresh() {
 	}
 	v.populateLiveTable(rows.live, rows.pinned)
 	v.populateVanishedTable(rows)
+	switch {
+	case v.vanishedVisible && len(rows.live) > 0:
+		// The 2:1 split needs six rows for four live rows and two vanished rows.
+		v.dashboard.minPaneHeight = 6
+	case v.vanishedVisible || len(rows.live) > 0:
+		// The bordered live list needs two screen rows each for its header and
+		// data row. A vanished-only list needs two rows within its share.
+		v.dashboard.minPaneHeight = 4
+	}
 	v.mainLayout.tableWidth = max(
 		connectionTableWidth(v.table, liveTableBorders),
 		connectionTableWidth(v.vanishedTable, vanishedTableBorders),

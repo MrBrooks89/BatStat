@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,38 @@ func TestDashboardVersionYieldsSpaceOnShortTerminals(t *testing.T) {
 	}
 }
 
+func TestCompactConnectionsKeepsFirstRowVisibleAsTitleYields(t *testing.T) {
+	_, draw := versionTestDashboard(t)
+	for _, height := range []int{9, 8, 9} {
+		rows := draw(80, height)
+		frame := strings.Join(rows, "\n")
+		if hasTitle := rows[0] == "BatStat (development build)"; hasTitle != (height == 9) ||
+			strings.Contains(frame, "Created by MrBrooks") {
+			t.Errorf("80x%d header did not yield the expected space:\n%s", height, frame)
+		}
+		dataRow := rows[height-5]
+		if !strings.Contains(dataRow[:min(40, len(dataRow))], "example") {
+			t.Errorf("80x%d first connection row missing from the list pane:\n%s", height, frame)
+		}
+		if !strings.HasPrefix(rows[height-4], "Interface traffic") ||
+			!strings.HasPrefix(rows[height-3], "Baseline: Previous refresh") ||
+			!strings.HasPrefix(rows[height-2], "Filter:") ||
+			!strings.HasPrefix(rows[height-1], "h Help q Quit") {
+			t.Errorf("80x%d compact traffic or footer misplaced:\n%s", height, frame)
+		}
+	}
+}
+
+func TestCompactConnectionsKeepsLiveAndVanishedRowsVisible(t *testing.T) {
+	app, draw := versionTestDashboard(t)
+	app.applyRefresh(2, []models.Connection{{ProcessName: "live", Pid: 43, Laddr: ":9000"}}, time.Unix(2, 0))
+	rows := draw(80, 10)
+	if !strings.Contains(rows[3], "│live") || !strings.HasPrefix(rows[5], "1") ||
+		!strings.Contains(rows[5], "example") {
+		t.Errorf("80x10 compact live and vanished lists:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
 func TestHelpShowsDashboardVersionAndReturnsToActiveView(t *testing.T) {
 	app, draw := versionTestDashboard(t)
 	processKey(app, tcell.KeyRune, 'P')
@@ -138,6 +171,39 @@ func TestHelpShowsDashboardVersionAndReturnsToActiveView(t *testing.T) {
 		if strings.TrimSpace(rows[0]) != title || !strings.HasPrefix(rows[size.height-3], "Process View") {
 			t.Errorf("%dx%d dashboard after closing Help:\n%s", size.width, size.height, strings.Join(rows, "\n"))
 		}
+	}
+}
+
+func TestBuildMetadataTitleOnDashboardAndHelp(t *testing.T) {
+	for _, build := range []struct {
+		version  string
+		modified bool
+		want     string
+	}{
+		{"v0.8.4", false, "BatStat v0.8.4"},
+		{"v0.8.4+dirty", true, "BatStat v0.8.4 (modified build)"},
+		{"v0.8.4", true, "BatStat v0.8.4 (modified build)"},
+		{"v2.0.0+incompatible.dirty", true, "BatStat v2.0.0+incompatible (modified build)"},
+		{"v0.8.5-0.20261202193344-fb99311cc0f9+dirty", true, "BatStat (development build)"},
+		{"(devel)", false, "BatStat (development build)"},
+	} {
+		t.Run(fmt.Sprintf("%s/modified=%t", build.version, build.modified), func(t *testing.T) {
+			info := &debug.BuildInfo{
+				Main: debug.Module{Version: build.version},
+				Settings: []debug.BuildSetting{
+					{Key: "vcs.modified", Value: fmt.Sprint(build.modified)},
+				},
+			}
+			app, draw := versionTestDashboard(t)
+			app.view.title = titleFromBuildInfo(info)
+			if got := draw(80, 24)[0]; got != build.want {
+				t.Errorf("dashboard title = %q, want %q", got, build.want)
+			}
+			processKey(app, tcell.KeyRune, 'h')
+			if got := strings.TrimSpace(draw(80, 24)[1]); got != build.want {
+				t.Errorf("Help title = %q, want %q", got, build.want)
+			}
+		})
 	}
 }
 
