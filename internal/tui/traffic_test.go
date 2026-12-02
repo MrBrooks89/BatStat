@@ -175,10 +175,10 @@ func TestInterfaceTrafficStripAndPicker(t *testing.T) {
 		screen.Clear()
 		app.view.pages.Draw(screen)
 		screen.Show()
-		_, _, _, paneHeight := app.view.mainLayout.GetRect()
+		_, paneTop, _, paneHeight := app.view.mainLayout.GetRect()
 		cells, _, _ := screen.GetContents()
 		var strip strings.Builder
-		for row := paneHeight; row < height-footerHeight; row++ {
+		for row := paneTop + paneHeight; row < height-footerHeight; row++ {
 			for _, cell := range cells[row*width : (row+1)*width] {
 				strip.WriteString(string(cell.Runes))
 			}
@@ -203,7 +203,7 @@ func TestInterfaceTrafficStripAndPicker(t *testing.T) {
 		t.Fatalf("strip with valid rates and no metadata:\n%s", strip)
 	}
 	app.traffic = traffic
-	if strip, height := draw(75, 20); height != 15 || !strings.Contains(strip, "eth0  RX 2 Mb/s") ||
+	if strip, height := draw(75, 20); height != 14 || !strings.Contains(strip, "eth0  RX 2 Mb/s") ||
 		!strings.Contains(strip, "TX 0 b/s") || !strings.Contains(strip, "▅█") || !strings.Contains(strip, "▁▁") {
 		t.Fatalf("two-line strip at pane height %d:\n%s", height, strip)
 	}
@@ -229,7 +229,7 @@ func TestInterfaceTrafficStripAndPicker(t *testing.T) {
 		t.Fatal("selecting eth1 did not restore focus to the History timeline")
 	}
 	app.view.filterInput.SetText("no match")
-	if strip, height := draw(75, 19); height != 15 || !strings.Contains(strip, "eth1  RX 1 kb/s  TX 10 kb/s") ||
+	if strip, height := draw(75, 19); height != 14 || !strings.Contains(strip, "eth1  RX 1 kb/s  TX 10 kb/s") ||
 		strings.ContainsAny(strip, "▁█") {
 		t.Fatalf("compact strip at pane height %d:\n%s", height, strip)
 	}
