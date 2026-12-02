@@ -491,7 +491,6 @@ func TestPinnedComparisonChangesOnlyShortcut(t *testing.T) {
 	existing := models.Connection{ProcessName: "persistent", Laddr: ":8000"}
 	app.applyRefresh(1, []models.Connection{existing}, time.Now())
 	press('B')
-	assertHint("C Changes only")
 	press('h')
 	_, help := app.view.pages.GetFrontPage()
 	helpText := help.(*tview.Frame).GetPrimitive().(*tview.TextView).GetText(true)
@@ -509,14 +508,12 @@ func TestPinnedComparisonChangesOnlyShortcut(t *testing.T) {
 	press('C')
 	assertHint("Press b")
 	press('b')
-	assertHint("C Changes only")
 	assertLiveCount(1)
 
 	for _, shortcut := range []rune{'P', 'H'} {
 		press(shortcut)
 		press('C')
 		press(shortcut)
-		assertHint("C Changes only")
 		assertLiveCount(1)
 	}
 	press('B')

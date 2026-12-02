@@ -11,10 +11,6 @@ import (
 )
 
 const (
-	keyHints        = "[yellow]H[white] History [yellow]P[white] Process View [yellow]i[white] Interfaces [yellow]Space[white] Pause/Resume [yellow]/[white] Filter [yellow]L[white] Listening only [yellow]Tab[white] Switch lists [yellow]v[white] Toggle vanished [yellow]B/b[white] Pin/Switch baseline [yellow]e[white] Export [yellow]h[white] Help [yellow]q[white] Quit"
-	processKeyHints = "[yellow]H[white] History [yellow]P[white] Connections [yellow]i[white] Interfaces [yellow]Enter[white] Expand/Details [yellow]/[white] Filter [yellow]L[white] Listening only [yellow]Space[white] Pause/Resume [yellow]e[white] Export [yellow]h[white] Help [yellow]q[white] Quit"
-	historyKeyHints = "[yellow]H[white] Return [yellow]i[white] Interfaces [yellow]Tab[white] List/Timeline [yellow]/[white] Filter [yellow]L[white] Listening only [yellow]Space[white] Pause/Resume [yellow]h[white] Help [yellow]q[white] Quit"
-
 	minStackedHeight = 15
 	footerHeight     = 3 // Status, filter, and key hints.
 )
@@ -123,7 +119,7 @@ type View struct {
 	vanishedVisible     bool
 	detailsView         *tview.TextView
 	filterInput         *tview.InputField
-	hintView            *tview.TextView
+	hintView            *shortcutFooter
 	pages               *tview.Pages
 	statusMessageID     uint64
 }
@@ -152,10 +148,10 @@ func NewView(app *App) *View {
 		SetLabelColor(tcell.ColorYellow).
 		SetFieldBackgroundColor(tcell.ColorDarkSlateGray)
 
-	hint := tview.NewTextView()
-	hint.SetDynamicColors(true)
-	hint.SetText(keyHints)
-	v.hintView = hint
+	v.hintView = &shortcutFooter{
+		TextView: tview.NewTextView().SetDynamicColors(true).SetWrap(false),
+		hints:    v.shortcutHints,
+	}
 
 	v.pages = tview.NewPages()
 
@@ -257,34 +253,21 @@ func (v *View) toggleHistoryView() {
 	v.switchListPage(!v.showHistory && v.historyFromVanished)
 }
 
-func (v *View) activeList() (page string, tables [2]*tview.Table, hints string) {
+func (v *View) activeList() (page string, tables [2]*tview.Table) {
 	switch {
 	case v.showHistory:
-		return "history", [2]*tview.Table{v.history.table}, historyKeyHints
+		return "history", [2]*tview.Table{v.history.table}
 	case v.showProcesses:
-		return "processes", [2]*tview.Table{v.processes.table}, processKeyHints
+		return "processes", [2]*tview.Table{v.processes.table}
 	default:
-		hints := keyHints
-		if _, pinned := v.app.state.pinnedComparison(); pinned {
-			hints = "[yellow]C[white] Changes only " + hints
-		}
-		return "connections", [2]*tview.Table{v.table, v.vanishedTable}, hints
+		return "connections", [2]*tview.Table{v.table, v.vanishedTable}
 	}
 }
 
-func (v *View) refreshComparison() {
-	_, _, hints := v.activeList()
-	v.statusMessageID++
-	v.hintView.SetText(hints)
-	v.Refresh()
-}
-
 func (v *View) switchListPage(preferVanished bool) {
-	page, tables, hints := v.activeList()
+	page, tables := v.activeList()
 	v.mainLayout.tables = tables
 	v.listPages.SwitchToPage(page)
-	v.statusMessageID++
-	v.hintView.SetText(hints)
 	v.Refresh()
 	focus := tables[0]
 	if preferVanished && tables[1] == v.vanishedTable && v.vanishedVisible {
@@ -294,7 +277,7 @@ func (v *View) switchListPage(preferVanished bool) {
 }
 
 func (v *View) focusActiveTable() {
-	_, tables, _ := v.activeList()
+	_, tables := v.activeList()
 	v.app.tviewApp.SetFocus(tables[0])
 }
 
@@ -336,13 +319,13 @@ func (v *View) ShowInfoModal(message string, duration int) {
 func (v *View) SetStatusMessage(message string) {
 	v.statusMessageID++
 	id := v.statusMessageID
+	v.hintView.showingStatus = true
 	v.hintView.SetText(fmt.Sprintf("[yellow]Status: [white]%s", message))
 
 	time.AfterFunc(3*time.Second, func() {
 		v.app.tviewApp.QueueUpdateDraw(func() {
 			if id == v.statusMessageID {
-				_, _, hints := v.activeList()
-				v.hintView.SetText(hints)
+				v.hintView.showingStatus = false
 			}
 		})
 	})
