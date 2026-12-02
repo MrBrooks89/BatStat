@@ -50,7 +50,7 @@ func (v *View) showHelpModal() {
 	textView.SetBorder(true).SetBorderPadding(1, 1, 1, 1)
 
 	frame := tview.NewFrame(textView).
-		AddText("Help", true, tview.AlignCenter, tview.Styles.TitleColor).
+		AddText(v.title, true, tview.AlignCenter, tview.Styles.TitleColor).
 		AddText("Press 'h' or Esc to close", false, tview.AlignCenter, tview.Styles.SecondaryTextColor)
 
 	frame.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {

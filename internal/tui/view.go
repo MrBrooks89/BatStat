@@ -17,6 +17,8 @@ const (
 
 type dashboardLayout struct {
 	*tview.Flex
+	header      *tview.Box
+	main        *connectionLayout
 	traffic     *trafficView
 	status      *tview.TextView
 	statusParts []string
@@ -54,23 +56,36 @@ func (layout *dashboardLayout) Draw(screen tcell.Screen) {
 		trafficHeight = 0
 	}
 	layout.ResizeItem(layout.traffic, trafficHeight, 0)
+
+	paneSpace := height - footer - trafficHeight
+	headerHeight := 0
+	switch {
+	case paneSpace >= minStackedHeight+2:
+		headerHeight = 2
+	case paneSpace >= 4: // Leave room for a bordered pane with one content row.
+		headerHeight = 1
+	}
+	layout.ResizeItem(layout.header, headerHeight, 0)
+	layout.main.headerHeight = headerHeight
 	layout.Flex.Draw(screen)
 }
 
 type connectionLayout struct {
 	*tview.Flex
-	listPane   tview.Primitive
-	tables     [2]*tview.Table
-	tableWidth int
-	stacked    bool
+	listPane     tview.Primitive
+	tables       [2]*tview.Table
+	tableWidth   int
+	headerHeight int
+	stacked      bool
 }
 
 func (layout *connectionLayout) Draw(screen tcell.Screen) {
 	_, _, width, height := layout.GetRect()
 	const minDetailsWidth = 36
-	// Allow for the extra row used by the compact strip at the stacking
-	// threshold so the strip alone cannot force the panes side by side.
-	stacked := height >= minStackedHeight-1 && (width < 120 || width < layout.tableWidth+minDetailsWidth)
+	// Keep the stacking threshold stable as the header and traffic strip
+	// change height.
+	stacked := height+layout.headerHeight >= minStackedHeight-1 &&
+		(width < 120 || width < layout.tableWidth+minDetailsWidth)
 	if stacked {
 		layout.SetDirection(tview.FlexRow)
 		layout.ResizeItem(layout.listPane, 0, 1)
@@ -98,6 +113,7 @@ func (layout *connectionLayout) Draw(screen tcell.Screen) {
 
 type View struct {
 	app                 *App
+	title               string
 	table               *tview.Table
 	liveRows            []connectionRow
 	comparison          comparisonRows
@@ -125,7 +141,7 @@ type View struct {
 }
 
 func NewView(app *App) *View {
-	v := &View{app: app}
+	v := &View{app: app, title: runningTitle()}
 
 	v.table = tview.NewTable().
 		SetBorders(liveTableBorders).
@@ -176,15 +192,29 @@ func (v *View) Init() {
 	}
 
 	traffic := &trafficView{Box: tview.NewBox(), traffic: &v.app.traffic}
+	header := tview.NewBox().SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		if height > 0 {
+			tview.Print(screen, v.title, x, y, width, tview.AlignLeft, tview.Styles.TitleColor)
+		}
+		if height > 1 {
+			tview.Print(screen, "Created by MrBrooks", x, y+1, width, tview.AlignLeft, tview.Styles.SecondaryTextColor)
+		}
+		return x, y, width, height
+	}).SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		return action, nil
+	})
 	layout := tview.NewFlex().
 		SetDirection(tview.FlexRow).
+		AddItem(header, 2, 0, false).
 		AddItem(v.mainLayout, 0, 1, true).
 		AddItem(traffic, 2, 0, false).
 		AddItem(v.baselineView, 1, 0, false).
 		AddItem(v.filterInput, 1, 0, false).
 		AddItem(v.hintView, 1, 0, false)
 
-	v.dashboard = &dashboardLayout{Flex: layout, traffic: traffic, status: v.baselineView}
+	v.dashboard = &dashboardLayout{
+		Flex: layout, header: header, main: v.mainLayout, traffic: traffic, status: v.baselineView,
+	}
 	v.pages.AddPage("main", v.dashboard, true, true)
 	v.app.tviewApp.SetRoot(v.pages, true).EnableMouse(true)
 	v.Refresh()
